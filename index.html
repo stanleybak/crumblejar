@@ -64,6 +64,8 @@ button:active{background:rgba(255,255,255,.22);transform:scale(.96)}
 h1{margin:0;font-size:clamp(44px,13vw,72px);line-height:.95;font-weight:900;letter-spacing:-.02em;
   background:linear-gradient(180deg,#fff1c9 10%,#f6c56b 50%,#ef8fb0 95%);-webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 4px 0 rgba(0,0,0,.35)) drop-shadow(0 0 22px rgba(246,197,107,.35))}
+#homeb{position:relative}#dot{display:none;position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:#f6c56b;box-shadow:0 0 8px #f6c56b}
+#update{font-size:16px}
 #tag{margin:10px 0 4px;opacity:.8;font-size:15px}
 #row{display:flex;gap:4px;justify-content:center;align-items:flex-end;margin:14px 0 6px;height:60px}
 #row canvas{animation:bob 1.6s ease-in-out infinite}
@@ -92,7 +94,7 @@ h1{margin:0;font-size:clamp(44px,13vw,72px);line-height:.95;font-weight:900;lett
 <body>
 <canvas id="c"></canvas>
 <header>
-  <button id="homeb" aria-label="Menu">☰</button>
+  <button id="homeb" aria-label="Menu">☰<i id="dot"></i></button>
   <div class="scores"><div><small>SCORE</small><b id="score">0</b></div><div><small>BEST</small><b id="best">0</b></div></div>
   <button id="snd" aria-label="Sound">♪</button>
 </header>
@@ -113,6 +115,7 @@ h1{margin:0;font-size:clamp(44px,13vw,72px);line-height:.95;font-weight:900;lett
   <div id="menu">
     <button class="cta" id="play">Play</button>
     <button class="sec" id="newg" style="display:none">New game</button>
+    <button class="cta" id="update" style="display:none">Update available: tap to update</button>
     <button class="sec" id="install">⤓ Install app</button>
     <div id="ihelp"></div>
     <div id="hbest"></div>
@@ -127,6 +130,7 @@ const R=[12,17,23,28,35,43,51,60,70,81,94];
 const NAMES=['Sugar pearl','Choc chip','Macaron','Cookie','Jam tart','Donut','Cinnamon roll','Pancake','Berry pie','Frosted cake','Party cake'];
 const TC=['#fff3e0','#c98f6c','#ff9fc4','#ffc978','#ff5a76','#79e6d4','#ffb466','#ffd76a','#b57aff','#ffc1d6','#ffd166'];
 const PARTY=['#ffd166','#ff5a76','#79e6d4','#b57aff','#ffffff','#ff9fc4','#7ab8ff'];
+const VERSION='4'; // raise this on every release: the update check compares it with the copy on the server
 const STEP=1/120,GRAV=1500*STEP*STEP,VMAX=7,KEY='crumblejar.v1';
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
 
@@ -285,6 +289,15 @@ $('install').onclick=async()=>{if(deferred){deferred.prompt();try{await deferred
 if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='127.0.0.1'||location.hostname==='localhost')){
   navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.ready.then(()=>{$('off').textContent='✓ Ready to play offline'}).catch(()=>{})}
 
+// ---------- updates ----------
+// Reads the newest index.html from the server and compares its VERSION with this one.
+const FILES=['./','index.html','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'];
+async function checkUpdate(){try{const r=await fetch('index.html',{cache:'no-store'});if(!r.ok)return;const m=(await r.text()).match(/const VERSION='([^']+)'/);
+  if(m&&m[1]!==VERSION){$('update').style.display='block';$('dot').style.display='block'}}catch(e){}}
+$('update').onclick=async()=>{const b=$('update');b.textContent='Updating…';b.disabled=true;save();
+  try{await Promise.all(FILES.map(f=>fetch(f,{cache:'reload'})))}catch(e){}location.reload()};
+checkUpdate();setInterval(checkUpdate,10*60*1000);addEventListener('online',checkUpdate);
+
 // ---------- render ----------
 const BOKEH=Array.from({length:16},(_,i)=>({x:Math.random(),y:Math.random(),s:rnd(.12,.34),vx:rnd(-.012,.012),vy:rnd(-.02,-.004),c:PARTY[i%PARTY.length],p:rnd(0,TAU)}));
 const BULBS=[];(()=>{const m=-9,st=19;for(let y=6;y<H-14;y+=st)BULBS.push([m,y]);for(let x=10;x<W-6;x+=st)BULBS.push([x,H+9]);for(let y=H-20;y>4;y-=st)BULBS.push([W-m,y])})();
@@ -350,12 +363,12 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;T+=dt;
   if(fw.length){fw=fw.filter(f=>{if(f.at<=T){firework(f.x,f.y);return false}return true})}
   saveT+=dt;if(dirty&&saveT>1){save();dirty=0;saveT=0}
   draw(now);requestAnimationFrame(frame)}
-addEventListener('visibilitychange',()=>{if(document.hidden)save();else last=performance.now()});
+addEventListener('visibilitychange',()=>{if(document.hidden)save();else{last=performance.now();checkUpdate()}});
 addEventListener('pagehide',save);
 
 started=load();if(!started)reset();hud();fit();showHome();requestAnimationFrame(frame);
 // hook for tests/drive.py (not used by the game itself)
-window.__g={play,drop:x=>{aim=x;cool=0;drop()},put:(x,y,t)=>{const b=body(x,y,t);b.hit=true;b.landed=1;B.push(b)},end,state:()=>({n:B.length,score,over,paused,seen,combo,tiers:B.map(b=>b.t),maxV:+Math.max(0,...B.map(b=>Math.hypot(b.x-b.px,b.y-b.py))).toFixed(3),minY:Math.min(999,...B.map(b=>b.y-b.r))|0,fx:sparks.length+conf.length})};
+window.__g={check:checkUpdate,version:VERSION,play,drop:x=>{aim=x;cool=0;drop()},put:(x,y,t)=>{const b=body(x,y,t);b.hit=true;b.landed=1;B.push(b)},end,state:()=>({n:B.length,score,over,paused,seen,combo,tiers:B.map(b=>b.t),maxV:+Math.max(0,...B.map(b=>Math.hypot(b.x-b.px,b.y-b.py))).toFixed(3),minY:Math.min(999,...B.map(b=>b.y-b.r))|0,fx:sparks.length+conf.length})};
 </script>
 </body>
 </html>
